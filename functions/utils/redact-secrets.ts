@@ -53,3 +53,52 @@ const extractErrorMessage = (error: unknown): string => {
 /** Normalize an unknown error to a string safe for logs, APIs, and Firestore job records. */
 export const safeErrorMessageFromUnknown = (error: unknown): string =>
   redactSecretsInText(extractErrorMessage(error))
+
+const MAX_RESPONSE_BODY_PREVIEW_LENGTH = 200
+
+export type SafeErrorLogPayload = {
+  message: string
+  statusCode?: number
+  responseBody?: string
+}
+
+type ErrorLikeRecord = {
+  message?: unknown
+  statusCode?: unknown
+  response?: { statusCode?: unknown; body?: unknown }
+}
+
+/**
+ * Build a sanitized error payload for logs. Keeps the message, the HTTP status code and a short
+ * redacted response body preview, and never includes request options or URLs that can embed
+ * query secrets (for example got HTTPError.options.url).
+ */
+export const safeErrorLogPayload = (error: unknown): SafeErrorLogPayload => {
+  const record: ErrorLikeRecord =
+    typeof error === 'object' && error !== null ? (error as ErrorLikeRecord) : {}
+  const messageSource =
+    typeof record.message === 'string' && record.message.length > 0
+      ? record.message
+      : typeof error === 'string' && error.length > 0
+        ? error
+        : 'Unknown error'
+  const payload: SafeErrorLogPayload = { message: redactSecretsInText(messageSource) }
+  const statusCode =
+    typeof record.response?.statusCode === 'number'
+      ? record.response.statusCode
+      : typeof record.statusCode === 'number'
+        ? record.statusCode
+        : undefined
+  if (statusCode !== undefined) {
+    payload.statusCode = statusCode
+  }
+  const responseBody = record.response?.body
+  if (typeof responseBody === 'string' && responseBody.length > 0) {
+    const redactedBody = redactSecretsInText(responseBody)
+    payload.responseBody =
+      redactedBody.length > MAX_RESPONSE_BODY_PREVIEW_LENGTH
+        ? `${redactedBody.slice(0, MAX_RESPONSE_BODY_PREVIEW_LENGTH)}...`
+        : redactedBody
+  }
+  return payload
+}

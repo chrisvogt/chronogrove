@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { redactSecretsInText, safeErrorMessageFromUnknown } from './redact-secrets.js'
+import {
+  redactSecretsInText,
+  safeErrorLogPayload,
+  safeErrorMessageFromUnknown,
+} from './redact-secrets.js'
 
 describe('redactSecretsInText', () => {
   it('redacts Instagram-style access_token query params', () => {
@@ -99,5 +103,61 @@ describe('safeErrorMessageFromUnknown', () => {
   it('returns Unknown error for undefined and unstringifiable values', () => {
     expect(safeErrorMessageFromUnknown(undefined)).toBe('Unknown error')
     expect(safeErrorMessageFromUnknown(() => {})).toBe('Unknown error')
+  })
+})
+
+describe('safeErrorLogPayload', () => {
+  it('redacts secrets in the message, keeps the status code and response body preview, and drops request options', () => {
+    const url = 'https://www.googleapis.com/books/v1/volumes?q=isbn:9780143127550&key=SECRET_KEY&country=US'
+    const error = Object.assign(
+      new Error(`Response code 400 (Bad Request): GET ${url}`),
+      {
+        options: { url },
+        response: {
+          statusCode: 400,
+          body: '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}',
+        },
+      },
+    )
+
+    const payload = safeErrorLogPayload(error)
+
+    expect(payload).toEqual({
+      message:
+        'Response code 400 (Bad Request): GET https://www.googleapis.com/books/v1/volumes?q=isbn:9780143127550&key=[REDACTED]&country=US',
+      statusCode: 400,
+      responseBody: '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}',
+    })
+    expect(JSON.stringify(payload)).not.toContain('SECRET_KEY')
+  })
+
+  it('truncates long response bodies and redacts sensitive params inside them', () => {
+    const body = `{"error":"failed at https://www.googleapis.com/books/v1/volumes?key=SECRET_KEY&q=x","pad":"${'a'.repeat(300)}"}`
+    const payload = safeErrorLogPayload({
+      message: 'Response code 500 (Internal Server Error)',
+      response: { statusCode: 500, body },
+    })
+
+    expect(payload.statusCode).toBe(500)
+    expect(payload.responseBody).toHaveLength(203)
+    expect(payload.responseBody?.endsWith('...')).toBe(true)
+    expect(payload.responseBody).toContain('key=[REDACTED]')
+    expect(payload.responseBody).not.toContain('SECRET_KEY')
+  })
+
+  it('reads a top-level statusCode and skips non-string response bodies', () => {
+    expect(safeErrorLogPayload({ message: 'Request timed out', statusCode: 504 })).toEqual({
+      message: 'Request timed out',
+      statusCode: 504,
+    })
+    expect(
+      safeErrorLogPayload({ statusCode: 500, response: { statusCode: 500, body: { error: 'object' } } }),
+    ).toEqual({ message: 'Unknown error', statusCode: 500 })
+  })
+
+  it('handles plain errors, strings and empty values', () => {
+    expect(safeErrorLogPayload(new Error('Network error'))).toEqual({ message: 'Network error' })
+    expect(safeErrorLogPayload('failed?token=xyz')).toEqual({ message: 'failed?token=[REDACTED]' })
+    expect(safeErrorLogPayload(undefined)).toEqual({ message: 'Unknown error' })
   })
 })

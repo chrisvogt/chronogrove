@@ -30,6 +30,7 @@ import type {
 import { getXmlTextOrUndefined } from '../../utils/goodreads-xml.js'
 import { sortGoodreadsRecentlyReadBooksByReadAtDesc } from '../../utils/sort-goodreads-recently-read-books.js'
 import { simplifyTitleForGoogleBooksQuery } from '../../utils/simplify-title-for-google-books-query.js'
+import { safeErrorLogPayload } from '../../utils/redact-secrets.js'
 
 /** Exported for unit tests and Codecov (caller only invokes fallback when `book.title` is truthy). */
 export const titleForGoogleBooksVolumeQuery = (book: {
@@ -105,7 +106,7 @@ async function handleGoogleBooksTitleSearchFailure(
   const mode = book.authorName ? 'title/author' : 'title'
   logger.error(
     `Error fetching book by ${mode} for recently read "${book.title}" after retries:`,
-    error,
+    safeErrorLogPayload(error),
   )
   return 'stop'
 }

@@ -22,6 +22,7 @@ import { toStoredDateTime } from '../utils/time.js'
 import { getXmlTextOrNull } from '../utils/goodreads-xml.js'
 import { sortGoodreadsRecentlyReadBooksByReadAtDesc } from '../utils/sort-goodreads-recently-read-books.js'
 import { simplifyTitleForGoogleBooksQuery } from '../utils/simplify-title-for-google-books-query.js'
+import { safeErrorLogPayload } from '../utils/redact-secrets.js'
 
 import type {
   GoogleBooksFetchByIsbnResult,
@@ -192,7 +193,7 @@ async function fetchGoodreadsGoogleBookByTitleSearch(
   } catch (error) {
     logger.error(
       `Error fetching book by ${authorName ? 'title/author' : 'title'} for ${book.title} after retries:`,
-      error,
+      safeErrorLogPayload(error),
     )
     return null
   }
@@ -222,7 +223,7 @@ async function fetchGoogleBooksForGoodreadsUniqueBucket(
         logger,
       )
     } catch (error) {
-      logger.error(`Error fetching book by ISBN ${isbn} after retries:`, error)
+      logger.error(`Error fetching book by ISBN ${isbn} after retries:`, safeErrorLogPayload(error))
       result = null
     }
   }

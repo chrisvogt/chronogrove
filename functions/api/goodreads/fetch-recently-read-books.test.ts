@@ -1264,9 +1264,70 @@ describe('fetchRecentlyReadBooks', () => {
     expect(result.books).toEqual([])
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Error fetching book by title/author for recently read "Fail Book" after retries:',
-      networkError
+      { message: 'Network failure' }
     )
     expect(mockLogger.warn).toHaveBeenCalledWith('Book not found by ISBN or title/author fallback: "Fail Book"')
+    delete process.env.GOOGLE_BOOKS_API_KEY
+  })
+
+  it('redacts the Google Books API key when the title fallback fails with an HTTP error', async () => {
+    process.env.GOOGLE_BOOKS_API_KEY = 'test-google-books-api-key'
+    const secretKey = 'test-google-books-api-key'
+    const url = `https://www.googleapis.com/books/v1/volumes?q=intitle:Secret+Book&key=${secretKey}&country=US`
+    const httpError = Object.assign(
+      new Error(`Response code 400 (Bad Request): GET ${url}`),
+      {
+        options: { url },
+        response: {
+          statusCode: 400,
+          body: JSON.stringify({ error: { code: 400, message: 'API key not valid. Please pass a valid API key.' } }),
+        },
+      },
+    )
+    mockGot
+      .mockResolvedValueOnce({ body: '<GoodreadsResponse><reviews><review><read_at>2023-01-01</read_at><book><title>Secret Book</title><isbn13>9786666666666</isbn13></book><rating>4</rating></review></reviews></GoodreadsResponse>' })
+      .mockRejectedValue(httpError)
+    mockParseString.mockImplementation((xml, callback) => {
+      callback(null, {
+        GoodreadsResponse: {
+          reviews: [
+            {
+              review: [
+                {
+                  read_at: ['2023-01-01'],
+                  book: [{ title: ['Secret Book'], isbn13: ['9786666666666'] }],
+                  rating: ['4'],
+                },
+              ],
+            },
+          ],
+        },
+      })
+    })
+    mockPMap.mockImplementation(async (items, mapper, options) => {
+      if (options?.concurrency === 3) {
+        const results = []
+        for (let i = 0; i < items.length; i++) results.push(await mapper(items[i], i))
+        return results
+      }
+      return []
+    })
+    mockFetchBookFromGoogle.mockResolvedValue(null)
+    mockListStoredMedia.mockResolvedValue([])
+
+    const result = await fetchRecentlyReadBooks()
+
+    expect(result.books).toEqual([])
+    const call = mockLogger.error.mock.calls.find(([message]) =>
+      String(message).includes('Error fetching book by title for recently read "Secret Book"'),
+    )
+    expect(call?.[0]).toBe('Error fetching book by title for recently read "Secret Book" after retries:')
+    expect(call?.[1]).toEqual({
+      message: 'Response code 400 (Bad Request): GET https://www.googleapis.com/books/v1/volumes?q=intitle:Secret+Book&key=[REDACTED]&country=US',
+      statusCode: 400,
+      responseBody: '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}',
+    })
+    expect(JSON.stringify(call?.[1])).not.toContain(secretKey)
     delete process.env.GOOGLE_BOOKS_API_KEY
   })
 
@@ -1315,9 +1376,7 @@ describe('fetchRecentlyReadBooks', () => {
     expect(result.books).toEqual([])
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Error fetching book by title for recently read "Obj Body" after retries:',
-      expect.objectContaining({
-        response: expect.objectContaining({ statusCode: 500 }),
-      }),
+      { message: 'Unknown error', statusCode: 500 },
     )
     delete process.env.GOOGLE_BOOKS_API_KEY
   })
@@ -1422,9 +1481,7 @@ describe('fetchRecentlyReadBooks', () => {
     expect(result.books).toEqual([])
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Error fetching book by title for recently read "Bad JSON Err" after retries:',
-      expect.objectContaining({
-        response: expect.objectContaining({ statusCode: 500 }),
-      }),
+      { message: 'Unknown error', statusCode: 500, responseBody: '{truncated-json' },
     )
     delete process.env.GOOGLE_BOOKS_API_KEY
   })

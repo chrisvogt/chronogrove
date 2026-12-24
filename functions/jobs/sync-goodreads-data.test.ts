@@ -2110,7 +2110,7 @@ describe('syncGoodreadsData', () => {
       expect(mockFetchAndUploadFile).not.toHaveBeenCalled()
     })
 
-    it('should handle title search errors gracefully', async () => {
+    it('should handle title search errors gracefully and redact the API key from logs', async () => {
       const mockUserData = {
         profile: { displayName: 'Test User' },
         updates: [
@@ -2135,7 +2135,18 @@ describe('syncGoodreadsData', () => {
       fetchUser.mockResolvedValue(mockUserData)
       fetchRecentlyReadBooks.mockResolvedValue(mockRecentlyReadData)
       mockFetchBookFromGoogle.mockResolvedValue(null)
-      mockGot.mockRejectedValue(new Error('Network error'))
+      const secretKey = 'test-google-books-api-key'
+      const url = `https://www.googleapis.com/books/v1/volumes?q=intitle:Test+Book+inauthor:Test+Author&key=${secretKey}&country=US`
+      mockGot.mockRejectedValue(Object.assign(
+        new Error(`Response code 400 (Bad Request): GET ${url}`),
+        {
+          options: { url },
+          response: {
+            statusCode: 400,
+            body: JSON.stringify({ error: { code: 400, message: 'API key not valid. Please pass a valid API key.' } }),
+          },
+        }
+      ))
       mockListStoredMedia.mockResolvedValue([])
       
       mockPMap.mockImplementation(async (items, mapper) => {
@@ -2152,10 +2163,15 @@ describe('syncGoodreadsData', () => {
       const result = await resultPromise
 
       expect(result.result).toBe('SUCCESS')
-      expect(mockLogger.error).toHaveBeenCalledWith(
-        expect.stringContaining('Error fetching book by title/author'),
-        expect.any(Error)
+      const call = mockLogger.error.mock.calls.find(([message]) =>
+        typeof message === 'string' && message.includes('Error fetching book by title/author'),
       )
+      expect(call?.[1]).toEqual({
+        message: 'Response code 400 (Bad Request): GET https://www.googleapis.com/books/v1/volumes?q=intitle:Test+Book+inauthor:Test+Author&key=[REDACTED]&country=US',
+        statusCode: 400,
+        responseBody: '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}',
+      })
+      expect(JSON.stringify(call?.[1])).not.toContain(secretKey)
     })
 
     it('treats non-subset Google volumes JSON as no items for the type guard', async () => {
@@ -2263,7 +2279,7 @@ describe('syncGoodreadsData', () => {
       expect(result.result).toBe('SUCCESS')
       expect(mockLogger.error).toHaveBeenCalledWith(
         expect.stringContaining('Error fetching book by title for Solo Title'),
-        expect.any(Error),
+        { message: 'Network error' },
       )
     })
 
@@ -2632,7 +2648,7 @@ describe('syncGoodreadsData', () => {
       expect(result.result).toBe('SUCCESS')
       expect(mockLogger.error).toHaveBeenCalledWith(
         expect.stringContaining('Error fetching book by ISBN'),
-        expect.any(Error)
+        { message: 'API Error' }
       )
     })
 
