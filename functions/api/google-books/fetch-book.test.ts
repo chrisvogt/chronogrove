@@ -175,8 +175,43 @@ describe('fetchBook', () => {
     const result = await fetchBook(bookInput)
 
     // Should log error and return null (non-rate-limit errors don't retry)
-    expect(mockLogger.error).toHaveBeenCalledWith('Error fetching data Google Books API.', mockError)
+    expect(mockLogger.error).toHaveBeenCalledWith('Error fetching data Google Books API.', {
+      message: 'Network error',
+    })
     expect(result).toBeNull()
+  })
+
+  it('logs a sanitized payload without the API key when the Google Books request fails', async () => {
+    const bookInput = {
+      isbn: '9780143127550',
+      rating: '4'
+    }
+
+    const secretKey = 'test-google-books-api-key'
+    const url = `https://www.googleapis.com/books/v1/volumes?q=isbn:9780143127550&key=${secretKey}&country=US`
+    const httpError = Object.assign(
+      new Error(`Response code 400 (Bad Request): GET ${url}`),
+      {
+        options: { url },
+        response: {
+          statusCode: 400,
+          body: JSON.stringify({ error: { code: 400, message: 'API key not valid. Please pass a valid API key.' } })
+        }
+      }
+    )
+    mockGot.mockRejectedValueOnce(httpError)
+
+    const result = await fetchBook(bookInput)
+
+    expect(result).toBeNull()
+    const [message, payload] = mockLogger.error.mock.calls[0]
+    expect(message).toBe('Error fetching data Google Books API.')
+    expect(payload).toEqual({
+      message: 'Response code 400 (Bad Request): GET https://www.googleapis.com/books/v1/volumes?q=isbn:9780143127550&key=[REDACTED]&country=US',
+      statusCode: 400,
+      responseBody: '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}'
+    })
+    expect(JSON.stringify(payload)).not.toContain(secretKey)
   })
 
   it('should retry on 429 rate limit errors with exponential backoff', async () => {
@@ -376,7 +411,11 @@ describe('fetchBook', () => {
     expect(mockLogger.warn).toHaveBeenCalledTimes(1) // Only one retry attempt
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Error fetching data Google Books API for ISBN 9780143127550 after 2 attempts.',
-      rateLimitError
+      {
+        message: 'Unknown error',
+        statusCode: 429,
+        responseBody: '{"error":{"message":"Rate limit exceeded"}}',
+      }
     )
     expect(result).toBeNull()
   })
@@ -398,7 +437,11 @@ describe('fetchBook', () => {
 
     const result = await fetchBook(bookInput)
 
-    expect(mockLogger.error).toHaveBeenCalledWith('Error fetching data Google Books API.', badJsonError)
+    expect(mockLogger.error).toHaveBeenCalledWith('Error fetching data Google Books API.', {
+      message: 'Unknown error',
+      statusCode: 500,
+      responseBody: '{not-json',
+    })
     expect(result).toBeNull()
   })
 
@@ -414,7 +457,9 @@ describe('fetchBook', () => {
     const result = await fetchBook(bookInput)
 
     // Should log error and return null due to JSON parse error
-    expect(mockLogger.error).toHaveBeenCalledWith('Error fetching data Google Books API.', expect.any(SyntaxError))
+    expect(mockLogger.error).toHaveBeenCalledWith('Error fetching data Google Books API.', {
+      message: expect.stringContaining('JSON'),
+    })
     expect(result).toBeNull()
   })
 

@@ -2,6 +2,7 @@ import { logger } from 'firebase-functions'
 import got from 'got'
 
 import { getGoogleBooksApiKey } from '../../config/backend-config.js'
+import { safeErrorLogPayload } from '../../utils/redact-secrets.js'
 
 import type {
   GoogleBooksFetchByIsbnInput,
@@ -77,11 +78,11 @@ async function handleIsbnVolumeFetchFailure(
   }
 
   if (attempt === maxRetries) {
-    logger.error(`Error fetching data Google Books API for ISBN ${isbn} after ${maxRetries} attempts.`, error)
+    logger.error(`Error fetching data Google Books API for ISBN ${isbn} after ${maxRetries} attempts.`, safeErrorLogPayload(error))
     return 'done'
   }
 
-  logger.error('Error fetching data Google Books API.', error)
+  logger.error('Error fetching data Google Books API.', safeErrorLogPayload(error))
   return 'done'
 }
 
