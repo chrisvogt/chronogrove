@@ -76,19 +76,19 @@ type ErrorLikeRecord = {
 export const safeErrorLogPayload = (error: unknown): SafeErrorLogPayload => {
   const record: ErrorLikeRecord =
     typeof error === 'object' && error !== null ? (error as ErrorLikeRecord) : {}
-  const messageSource =
-    typeof record.message === 'string' && record.message.length > 0
-      ? record.message
-      : typeof error === 'string' && error.length > 0
-        ? error
-        : 'Unknown error'
+  let messageSource = 'Unknown error'
+  if (typeof record.message === 'string' && record.message.length > 0) {
+    messageSource = record.message
+  } else if (typeof error === 'string' && error.length > 0) {
+    messageSource = error
+  }
   const payload: SafeErrorLogPayload = { message: redactSecretsInText(messageSource) }
-  const statusCode =
-    typeof record.response?.statusCode === 'number'
-      ? record.response.statusCode
-      : typeof record.statusCode === 'number'
-        ? record.statusCode
-        : undefined
+  let statusCode: number | undefined
+  if (typeof record.response?.statusCode === 'number') {
+    statusCode = record.response.statusCode
+  } else if (typeof record.statusCode === 'number') {
+    statusCode = record.statusCode
+  }
   if (statusCode !== undefined) {
     payload.statusCode = statusCode
   }

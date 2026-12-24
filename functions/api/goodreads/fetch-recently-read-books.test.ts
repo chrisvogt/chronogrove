@@ -97,6 +97,16 @@ describe('fetchRecentlyReadBooks', () => {
     delete process.env.GOODREADS_USER_ID
   })
 
+  const mockSingleParsedReview = (title: string, isbn13: string) => {
+    const parsed = {
+      GoodreadsResponse: {
+        reviews: [{ review: [{ read_at: ['2023-01-01'], book: [{ title: [title], isbn13: [isbn13] }], rating: ['4'] }] }],
+      },
+    }
+    mockParseString.mockImplementation((_xml, callback) => callback(null, parsed))
+    mockPMap.mockImplementation((items, mapper) => Promise.all(items.map((item, index) => mapper(item, index))))
+  }
+
   it('should fetch and transform book data successfully', async () => {
     // Mock Goodreads API response
     const mockGoodreadsResponse = `
@@ -1287,31 +1297,7 @@ describe('fetchRecentlyReadBooks', () => {
     mockGot
       .mockResolvedValueOnce({ body: '<GoodreadsResponse><reviews><review><read_at>2023-01-01</read_at><book><title>Secret Book</title><isbn13>9786666666666</isbn13></book><rating>4</rating></review></reviews></GoodreadsResponse>' })
       .mockRejectedValue(httpError)
-    mockParseString.mockImplementation((xml, callback) => {
-      callback(null, {
-        GoodreadsResponse: {
-          reviews: [
-            {
-              review: [
-                {
-                  read_at: ['2023-01-01'],
-                  book: [{ title: ['Secret Book'], isbn13: ['9786666666666'] }],
-                  rating: ['4'],
-                },
-              ],
-            },
-          ],
-        },
-      })
-    })
-    mockPMap.mockImplementation(async (items, mapper, options) => {
-      if (options?.concurrency === 3) {
-        const results = []
-        for (let i = 0; i < items.length; i++) results.push(await mapper(items[i], i))
-        return results
-      }
-      return []
-    })
+    mockSingleParsedReview('Secret Book', '9786666666666')
     mockFetchBookFromGoogle.mockResolvedValue(null)
     mockListStoredMedia.mockResolvedValue([])
 
